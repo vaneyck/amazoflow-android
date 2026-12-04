@@ -10,41 +10,35 @@ AndroidX core.
 
 ## Install
 
-The repository is private. Choose one of two ways to get the artifacts.
-
-**Option A: mavenLocal (no token).** Publish both modules from a checkout, then depend on the snapshot. Run this in
-the SDK checkout:
-
-```bash
-./gradlew :amazoflow-core:publishReleasePublicationToMavenLocal :amazoflow:publishReleasePublicationToMavenLocal
-```
-
-The artifacts land in `~/.m2/repository/com/github/vaneyck/amazoflow-android/` (`amazoflow` and `amazoflow-core`,
-version `0.1.0-SNAPSHOT` from `gradle.properties`). In the host app:
+The artifacts are published to GitHub Packages (`com.amazoflow:amazoflow` and `com.amazoflow:amazoflow-core`). The
+repository is private, so every machine that resolves them needs a GitHub token with `read:packages`.
 
 ```kotlin
 repositories {
-    mavenLocal()
     google()
     mavenCentral()
+    maven {
+        url = uri("https://maven.pkg.github.com/vaneyck/amazoflow-android")
+        credentials {
+            username = providers.gradleProperty("gpr.user").orNull ?: System.getenv("GITHUB_ACTOR")
+            password = providers.gradleProperty("gpr.token").orNull ?: System.getenv("GITHUB_TOKEN")
+        }
+    }
 }
 dependencies {
-    implementation("com.github.vaneyck.amazoflow-android:amazoflow:0.1.0-SNAPSHOT")
+    implementation("com.amazoflow:amazoflow:<version>")
 }
 ```
 
-**Option B: JitPack.** JitPack builds from git tags (`jitpack.yml` selects JDK 17). Because the repository is private,
-JitPack needs a token with read access to `vaneyck/amazoflow-android`. Configure the token in the host's repository
-block as JitPack documents for private repositories, then use a tag:
+Put `gpr.user` and `gpr.token` in `~/.gradle/gradle.properties` (never in the repository).
 
-```kotlin
-repositories {
-    maven("https://jitpack.io")
-}
-dependencies {
-    implementation("com.github.vaneyck.amazoflow-android:amazoflow:<tag>")
-}
-```
+**Releasing.** Push a tag such as `v0.1.0`. The Release workflow publishes both modules with that version
+(`-PVERSION_NAME=0.1.0`). To publish by hand, use a token with `write:packages` and run
+`./gradlew -PVERSION_NAME=0.1.0 :amazoflow-core:publishReleasePublicationToGitHubPackagesRepository :amazoflow:publishReleasePublicationToGitHubPackagesRepository`.
+
+**Local development without a token.** `./gradlew :amazoflow-core:publishReleasePublicationToMavenLocal
+:amazoflow:publishReleasePublicationToMavenLocal`, then add `mavenLocal()` to the host's repositories and depend on
+`com.amazoflow:amazoflow:0.1.0-SNAPSHOT`.
 
 ## Initialize
 
