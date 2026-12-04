@@ -11,7 +11,11 @@ AndroidX core.
 ## Install
 
 The artifacts are published to GitHub Packages (`com.amazoflow:amazoflow` and `com.amazoflow:amazoflow-core`). The
-repository is private, so every machine that resolves them needs a GitHub token with `read:packages`.
+source is public, but GitHub Packages requires a token with `read:packages` for every download, even from this public
+repository. Anonymous requests return 401, so every machine that resolves the artifacts needs such a token.
+
+Building from source needs no token. Clone the repository and run `./gradlew :amazoflow:assembleRelease`, or include
+it in your build with `includeBuild`.
 
 ```kotlin
 repositories {
