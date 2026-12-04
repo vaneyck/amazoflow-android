@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "amazoflow-android"
 
-include(":amazoflow-core", ":amazoflow")
+include(":amazoflow-core", ":amazoflow", ":sample")
