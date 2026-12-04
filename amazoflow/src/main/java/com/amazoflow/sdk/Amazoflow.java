@@ -50,6 +50,8 @@ public final class Amazoflow {
     /** The latest intent handed in before {@link #initialize}, captured when it runs. */
     private static Intent heldIntent;
     private static long heldIntentAtMs;
+    /** Decides when the core starts. Null until {@link #initialize} runs. Guarded by LOCK. */
+    private static LaunchGate launchGate;
 
     private Amazoflow() {
     }
@@ -76,23 +78,37 @@ public final class Amazoflow {
             if (context == null) {
                 return;
             }
-            Context app = context.getApplicationContext() != null ? context.getApplicationContext() : context;
-            Intent held;
-            long heldAt;
+            final Context app = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+            final Intent held;
+            final long heldAt;
+            LaunchGate gate;
             synchronized (LOCK) {
+                if (launchGate != null) {
+                    // A second call: the runtime would ignore it too.
+                    return;
+                }
                 if (appContext == null) {
                     appContext = app;
                 }
                 held = heldIntent;
                 heldAt = heldIntentAtMs;
                 heldIntent = null;
+                gate = new LaunchGate(handlerMainThread(), new Runnable() {
+                    @Override
+                    public void run() {
+                        runtime.initialize(publishableKey, options, coreFactory(app));
+                    }
+                });
+                launchGate = gate;
             }
-            registerLifecycle(app);
             // Capture before the core starts, so its launch drain sees the queued open.
             if (held != null) {
                 IntentCapture.capture(held, store(app), heldAt);
             }
-            runtime.initialize(publishableKey, options, coreFactory(app));
+            // From Application.onCreate the core waits for the first activity's intent, or 1500 ms. From an
+            // Activity, or once an activity has been seen, it starts at once.
+            gate.start(app instanceof Application);
+            registerLifecycle(app);
         } catch (Throwable ignored) {
             // Never throws to the host.
         }
@@ -287,8 +303,32 @@ public final class Amazoflow {
                     @Override
                     public void onIntent(Intent intent) {
                         handleIntent(intent);
+                        // After the capture, so the core's launch drain sees this activity's open.
+                        LaunchGate gate;
+                        synchronized (LOCK) {
+                            gate = launchGate;
+                        }
+                        if (gate != null) {
+                            gate.onActivityCreated();
+                        }
                     }
                 }));
+    }
+
+    /** The main-thread scheduler for the launch gate. Created on first use, so the JVM tests never touch Looper. */
+    private static LaunchGate.MainThread handlerMainThread() {
+        final Handler handler = new Handler(Looper.getMainLooper());
+        return new LaunchGate.MainThread() {
+            @Override
+            public void postDelayed(Runnable r, long delayMs) {
+                handler.postDelayed(r, delayMs);
+            }
+
+            @Override
+            public void remove(Runnable r) {
+                handler.removeCallbacks(r);
+            }
+        };
     }
 
     /** Builds the production core: file state and outbox under {@code files/amazoflow/}, Android device facts. */
@@ -337,6 +377,7 @@ public final class Amazoflow {
             appContext = null;
             heldIntent = null;
             heldIntentAtMs = 0L;
+            launchGate = null;
         }
     }
 
