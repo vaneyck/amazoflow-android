@@ -7,7 +7,7 @@ import org.json.JSONObject;
  *
  * <p>{@link #ensureRegistered()} sends {@code /devices} before the first batch, and again when the
  * hash changed since the last registration. {@link #refresh()} re-reads the device and enqueues a
- * {@code profile} delta when a group changed. All methods are synchronized.
+ * {@code profile} delta when a group changed. State is guarded by the monitor; the registration network call runs outside it.
  */
 public final class ProfileTracker {
 
@@ -75,24 +75,31 @@ public final class ProfileTracker {
      *
      * @return the result of the call, or {@link SendStatus#OK} when no call was needed
      */
-    public synchronized SendResult ensureRegistered() {
-        if (registered) {
-            return SendResult.of(SendStatus.OK);
+    public SendResult ensureRegistered() {
+        JSONObject current;
+        String hash;
+        synchronized (this) {
+            if (registered) {
+                return SendResult.of(SendStatus.OK);
+            }
+            current = current();
+            hash = Profile.hash(current);
+            if (lastSent != null && hash.equals(initialHash)) {
+                registered = true; // unchanged since the last registration
+                return SendResult.of(SendStatus.OK);
+            }
         }
-        JSONObject current = current();
-        String hash = Profile.hash(current);
-        if (lastSent != null && hash.equals(initialHash)) {
-            registered = true; // unchanged since the last registration
-            return SendResult.of(SendStatus.OK);
-        }
+        // Network I/O happens outside the monitor so refresh() and the setters never block on it.
         SendResult res = api.registerDevice(current);
         if (res.status == SendStatus.OK || res.status == SendStatus.BAD_REQUEST) {
-            if (res.status == SendStatus.BAD_REQUEST) {
-                log.d("/devices rejected the profile (400); continuing without it");
+            synchronized (this) {
+                if (res.status == SendStatus.BAD_REQUEST) {
+                    log.d("/devices rejected the profile (400); continuing without it");
+                }
+                registered = true;
+                lastSent = current;
+                persist.persist(current, hash);
             }
-            registered = true;
-            lastSent = current;
-            persist.persist(current, hash);
         }
         return res;
     }
